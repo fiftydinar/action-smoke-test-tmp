@@ -1,0 +1,33 @@
+name: Test fuse-overlayfs on ubuntu-22.04
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: fiftydinar/universal-podman-distrobox-gh-action@v1
+      - name: Configure fuse-overlayfs and build 259-layer base image
+        run: |
+          set -euxo pipefail
+          mkdir -p /opt/podman-distrobox/distrobox.config/containers
+          cat > /opt/podman-distrobox/distrobox.config/containers/storage.conf <<'EOF'
+          [storage]
+          driver = "overlay"
+          graphroot = "/opt/podman-distrobox/distrobox.share/containers/storage"
+
+          [storage.options]
+          mount_program = "/usr/bin/fuse-overlayfs"
+          EOF
+          podman info --format '{{json .Store}}'
+          podman info --debug 2>&1 | grep -i -E 'fuse|overlay' | head -20 || true
+          mkdir -p /tmp/ctx
+          cat > /tmp/ctx/Containerfile <<'EOF'
+          FROM ghcr.io/ublue-os/base-main@sha256:e7b80277353fe74b101d8adc8d6ef273494081f544f60c4828b71829f3448d7e
+          RUN touch /tmp/fuse-build-ok
+          EOF
+          podman build --layers --format docker -t fuse-test /tmp/ctx
+          podman run --rm fuse-test ls -l /tmp/fuse-build-ok
