@@ -1,0 +1,44 @@
+name: BlueBuild action Podman test
+on:
+  push:
+    paths:
+      - '.github/workflows/bluebuild-test.yml'
+      - 'recipes/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build on ${{ matrix.os }} (${{ matrix.mode }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            mode: squash
+            squash: true
+            chunkah: false
+            build_chunked_oci: false
+            rechunk: false
+          - os: ubuntu-24.04
+            mode: squash
+            squash: true
+            chunkah: false
+            build_chunked_oci: false
+            rechunk: false
+    steps:
+      - name: Build custom image with modified BlueBuild action
+        uses: blue-build/github-action@feat/podman-appimage
+        with:
+          recipe: recipe.yml
+          cosign_private_key: unused
+          push: false
+          registry_token: ${{ github.token }}
+          pr_event_number: "1"
+          maximize_build_space: false
+          squash: ${{ matrix.squash }}
+          chunkah: ${{ matrix.chunkah }}
+          build_chunked_oci: ${{ matrix.build_chunked_oci }}
+          rechunk: ${{ matrix.rechunk }}
