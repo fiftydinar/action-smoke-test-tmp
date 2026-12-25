@@ -1,0 +1,26 @@
+name: Smoke test published action
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Use published action
+        id: install
+        uses: fiftydinar/universal-podman-distrobox-gh-action@v1
+      - name: Verify published action
+        env:
+          INSTALL_DIR: ${{ steps.install.outputs.install-dir }}
+          PODMAN_VERSION: ${{ steps.install.outputs.podman-version }}
+          APPARMOR: ${{ steps.install.outputs.apparmor-profile-name }}
+        run: |
+          set -euo pipefail
+          test "$INSTALL_DIR" = /opt/podman-distrobox
+          test "$(command -v podman)" = "$INSTALL_DIR/podman"
+          test "$(command -v distrobox)" = "$INSTALL_DIR/distrobox"
+          test -n "$APPARMOR"
+          echo "podman=$(podman --version) podman-output-version=$PODMAN_VERSION apparmor=$APPARMOR"
+          test "$(podman run --rm docker.io/library/alpine:3.22 echo published-action-ok)" = published-action-ok
