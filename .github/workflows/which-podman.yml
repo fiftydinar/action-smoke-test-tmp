@@ -1,0 +1,65 @@
+name: Diagnose which podman BlueBuild uses
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: fiftydinar/universal-podman-distrobox-gh-action@v1
+      - run: |
+          set -x
+          echo "PATH=$PATH"
+          type -a podman || true
+          which -a podman || true
+          ls -l /usr/bin/podman /usr/local/bin/podman /opt/podman-distrobox/podman 2>&1 || true
+          /usr/bin/podman --version 2>&1 || true
+          /usr/local/bin/podman --version 2>&1 || true
+          podman --version 2>&1 || true
+      - name: Expose podman as action does
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo ln -sfn /opt/podman-distrobox/podman /usr/local/bin/podman
+          sudo podman --version
+      - name: Show sudo and bluebuild env
+        run: |
+          set -x
+          sudo sh -c 'echo PATH=$PATH; command -v podman; podman --version' 2>&1 || true
+          env | sort | grep -E 'PATH|XDG|HOME|TARGET' || true
+          type -a bluebuild || true
+      - name: Install bluebuild and run build with trace
+        shell: bash
+        env:
+          COSIGN_PRIVATE_KEY: unused
+          GH_TOKEN: ${{ github.token }}
+          BB_BUILD_PUSH: "false"
+          BB_PASSWORD: ${{ github.token }}
+          BB_USERNAME: ${{ github.repository_owner }}
+          BB_REGISTRY: ghcr.io
+          BB_REGISTRY_NAMESPACE: ${{ github.repository_owner }}
+          GH_PR_EVENT_NUMBER: "1"
+          BB_SQUASH: "true"
+          BB_BUILD_REMOVE_BASE_IMAGE: "true"
+          RECIPE_PATH: ./recipes/recipe.yml
+          RUST_LOG: trace
+          RUST_LOG_STYLE: always
+          CLICOLOR_FORCE: "1"
+          BUILD_OPTS: " "
+        run: |
+          set -euo pipefail
+          sudo docker create --name blue-build-installer ghcr.io/blue-build/cli:v0.9-installer
+          sudo docker cp blue-build-installer:/out/bluebuild /usr/bin/bluebuild
+          sudo docker rm blue-build-installer
+          read -r -a OPTIONS <<< "${BUILD_OPTS}"
+          OPTIONS+=("--build-driver" "podman" "--squash")
+          bluebuild build -v "${OPTIONS[@]}" "${RECIPE_PATH}" > /tmp/bluebuild-verbose.log 2>&1 || true
+          grep -n -E 'PodmanDriver::build|Containerfile|skip-unused|podman.*build|STEP|Error|missing|Trying to pull' /tmp/bluebuild-verbose.log | tail -80 || true
+          tail -40 /tmp/bluebuild-verbose.log || true
