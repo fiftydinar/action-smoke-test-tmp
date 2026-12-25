@@ -1,0 +1,42 @@
+name: Test BlueBuild-like platform build on 22.04
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: fiftydinar/universal-podman-distrobox-gh-action@v1
+      - name: Test platform build
+        run: |
+          set -uxo pipefail
+          BASE=ghcr.io/ublue-os/base-main@sha256:e7b80277353fe74b101d8adc8d6ef273494081f544f60c4828b71829f3448d7e
+          podman pull --quiet --platform=linux/amd64 "$BASE"; echo "pull_rc=$?"
+          podman images --digests
+          mkdir -p /tmp/ctx
+          cat > /tmp/ctx/Containerfile <<EOF
+          ARG BASE_IMAGE="$BASE"
+          FROM "\${BASE_IMAGE}" AS podman-appimage-test
+          ARG TARGETARCH
+
+          FROM scratch AS stage-files
+          WORKDIR /files
+
+          FROM scratch AS stage-bins
+          COPY --from=ghcr.io/sigstore/cosign/cosign:v3.1.6 /ko-app/cosign /bins/cosign
+          COPY --from=ghcr.io/blue-build/cli:v0.9-installer /out/bluebuild /bins/bluebuild
+
+          FROM scratch AS stage-keys
+
+          FROM podman-appimage-test
+          ARG TARGETARCH
+          RUN touch /tmp/ok
+          EOF
+          echo '--- build with platform, tmp context'
+          podman build --platform linux/amd64 --squash -f /tmp/ctx/Containerfile -t test-platform /tmp/ctx; echo "platform_rc=$?"
+          echo '--- build with platform, repo context'
+          podman build --platform linux/amd64 --squash -f /tmp/ctx/Containerfile -t test-repo .; echo "repo_rc=$?"
+          echo '--- done'
