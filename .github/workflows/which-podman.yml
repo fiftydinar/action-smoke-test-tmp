@@ -47,7 +47,6 @@ jobs:
           BB_REGISTRY_NAMESPACE: ${{ github.repository_owner }}
           GH_PR_EVENT_NUMBER: "1"
           BB_SQUASH: "true"
-          BB_BUILD_REMOVE_BASE_IMAGE: "true"
           RECIPE_PATH: ./recipes/recipe.yml
           RUST_LOG: trace
           RUST_LOG_STYLE: always
