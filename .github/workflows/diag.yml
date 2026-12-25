@@ -1,0 +1,40 @@
+name: Podman storage diagnostics
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    name: Diagnostics on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: fiftydinar/universal-podman-distrobox-gh-action@v1
+      - name: Gather diagnostics
+        run: |
+          set -uxo pipefail
+          uname -a
+          echo '--- filesystems'
+          findmnt -T / -o TARGET,SOURCE,FSTYPE,OPTIONS
+          findmnt -T /opt/podman-distrobox -o TARGET,SOURCE,FSTYPE,OPTIONS
+          findmnt -T /tmp -o TARGET,SOURCE,FSTYPE,OPTIONS
+          df -hT /opt/podman-distrobox /tmp /home/runner || true
+          echo '--- fuse-overlayfs'
+          command -v fuse-overlayfs || true
+          ls -l /usr/bin/fuse-overlayfs /usr/local/bin/fuse-overlayfs 2>/dev/null || true
+          dpkg -l fuse-overlayfs 2>/dev/null || true
+          echo '--- storage.conf files'
+          for f in /etc/containers/storage.conf /usr/share/containers/storage.conf /opt/podman-distrobox/distrobox.config/containers/storage.conf /opt/podman-distrobox/distrobox.home/.config/containers/storage.conf; do
+            echo "### $f"
+            cat "$f" 2>/dev/null || true
+          done
+          echo '--- podman info'
+          podman info --format '{{json .Store}}' || true
+          podman info --debug 2>&1 | grep -i -E 'overlay|fuse|storage|graph|mount' | head -80 || true
+          echo '--- env'
+          env | sort | grep -E 'XDG|HOME|CONTAINER|PODMAN|STORAGE' || true
