@@ -1,0 +1,21 @@
+name: Test sudo PATH
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: fiftydinar/universal-podman-distrobox-gh-action@v1
+      - name: Check PATH and sudo
+        run: |
+          set -euo pipefail
+          echo "normal PATH=$PATH"
+          echo "normal podman=$(command -v podman) $(podman --version)"
+          echo "regular sudo PATH=$(sudo sh -c 'echo $PATH')"
+          echo "sudo -E PATH=$(sudo -E sh -c 'echo $PATH')"
+          echo "sudo --preserve-env PATH=$(sudo --preserve-env sh -c 'echo $PATH')"
+          echo "sudo --preserve-env podman=$(sudo --preserve-env sh -c 'command -v podman || true')"
+          sudo --preserve-env sh -c 'podman --version || true'
