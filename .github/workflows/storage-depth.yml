@@ -1,0 +1,55 @@
+name: Diagnose storage depth on ubuntu-22.04
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: fiftydinar/universal-podman-distrobox-gh-action@v1
+      - name: Inspect lower-layers lengths and reproduce
+        run: |
+          set -uxo pipefail
+          BASE=ghcr.io/ublue-os/base-main@sha256:e7b80277353fe74b101d8adc8d6ef273494081f544f60c4828b71829f3448d7e
+          podman pull --quiet "$BASE"
+          echo "pull_rc=$?"
+          root=$(podman info --format '{{.Store.GraphRoot}}')
+          echo "root=$root"
+          echo '--- lower-layers count histogram'
+          find "$root/overlay" -name lower-layers -print0 | xargs -0 -r awk -F: '{print NF}' | sort -n | uniq -c | tail -15
+          echo '--- largest lower-layers'
+          find "$root/overlay" -name lower-layers -print0 | xargs -0 -r awk -F: 'NF>100 {print NF, FILENAME}' | sort -n | tail -5
+          echo '--- sample largest file stats and duplicate check'
+          f=$(find "$root/overlay" -name lower-layers -print0 | xargs -0 -r awk -F: 'NF>100 {print NF, FILENAME}' | sort -n | tail -1 | awk '{print $2}')
+          echo "largest=$f"
+          if [ -n "$f" ]; then
+            wc -c "$f"
+            tr ':' '\n' < "$f" | sort | uniq -c | sort -n | tail -5
+            tr ':' '\n' < "$f" | wc -l
+          fi
+          echo '--- podman images'
+          podman images --digests
+          echo '--- create + start base container'
+          podman create --name c1 "$BASE" /bin/true; echo "create_rc=$?"
+          f2=$(find "$root/overlay" -name lower-layers -mmin -1 -print0 | xargs -0 -r awk -F: '{print NF, FILENAME}' | sort -n | tail -1)
+          echo "c1_lower=$f2"
+          podman start c1; echo "start_rc=$?"
+          echo '--- build single stage from base'
+          mkdir -p /tmp/ctx1
+          printf 'FROM %s\nRUN touch /tmp/ok\n' "$BASE" > /tmp/ctx1/Containerfile
+          podman build --squash -t test1 /tmp/ctx1; echo "build1_rc=$?"
+          echo '--- build multi stage'
+          mkdir -p /tmp/ctx2
+          cat > /tmp/ctx2/Containerfile <<EOF
+          FROM $BASE AS main
+          RUN touch /tmp/ok
+          FROM scratch AS stage-files
+          WORKDIR /files
+          FROM main
+          COPY --from=stage-files /files /files
+          EOF
+          podman build --squash -t test2 /tmp/ctx2; echo "build2_rc=$?"
+          echo '--- done'
