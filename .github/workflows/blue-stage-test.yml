@@ -1,0 +1,51 @@
+name: Test BlueBuild-like multi-stage build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: fiftydinar/universal-podman-distrobox-gh-action@v1
+      - name: Test build and configs
+        run: |
+          set -uxo pipefail
+          echo "=== runner=${{ matrix.os }}"
+          for f in /etc/containers/containers.conf /usr/share/containers/containers.conf /opt/podman-distrobox/distrobox.config/containers/containers.conf /opt/podman-distrobox/distrobox.home/.config/containers/containers.conf; do
+            echo "### $f"
+            cat "$f" 2>/dev/null || true
+          done
+          podman build --help | grep -i -E 'skip-unused|layers|squash' || true
+          BASE=ghcr.io/ublue-os/base-main@sha256:e7b80277353fe74b101d8adc8d6ef273494081f544f60c4828b71829f3448d7e
+          podman pull --quiet --platform=linux/amd64 "$BASE"; echo "pull_rc=$?"
+          mkdir -p /tmp/ctx
+          cat > /tmp/ctx/Containerfile <<EOF
+          ARG BASE_IMAGE="$BASE"
+          FROM "\${BASE_IMAGE}" AS podman-appimage-test
+
+          FROM scratch AS stage-files
+          WORKDIR /files
+
+          FROM scratch AS stage-bins
+          COPY --from=ghcr.io/sigstore/cosign/cosign:v3.1.6 /ko-app/cosign /bins/cosign
+
+          FROM scratch AS stage-keys
+
+          FROM podman-appimage-test
+          RUN touch /tmp/ok
+          EOF
+          cat /tmp/ctx/Containerfile
+          echo '--- build default'
+          podman build --squash -t test-blue-default /tmp/ctx; echo "default_rc=$?"
+          echo '--- build skip unused true'
+          podman build --squash --skip-unused-stages=true -t test-blue-skip /tmp/ctx; echo "skip_rc=$?"
+          echo '--- build skip unused false'
+          podman build --squash --skip-unused-stages=false -t test-blue-noskip /tmp/ctx; echo "noskip_rc=$?"
+          echo '--- done'
